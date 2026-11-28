@@ -42,16 +42,18 @@ RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
     -o /out/proxygate ./cmd/proxygate
 
 FROM alpine:3.21
-RUN apk add --no-cache ca-certificates tzdata \
+RUN apk add --no-cache ca-certificates tzdata su-exec \
     && addgroup -g 10001 -S proxygate \
     && adduser -u 10001 -S -G proxygate -h /data proxygate \
     && mkdir -p /data \
     && chown -R proxygate:proxygate /data
 COPY --from=build /out/proxygate /usr/local/bin/proxygate
+COPY deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 WORKDIR /data
-USER proxygate
 # 80/443 为代理入口，8080 为管理面板
 EXPOSE 80 443 8080
 VOLUME ["/data"]
-ENTRYPOINT ["/usr/local/bin/proxygate"]
+# 以 root 进入 → 修正挂载目录属主 → 降权到 uid 10001 运行（见 docker-entrypoint.sh）
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["-data-dir", "/data", "-admin-addr", "0.0.0.0:8080"]

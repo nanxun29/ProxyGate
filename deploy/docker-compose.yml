@@ -7,10 +7,9 @@
 #   4. docker compose up -d
 #   5. 浏览器打开 http://<服务器IP>:8080 完成管理员初始化
 #
-# 权限：容器以 uid 10001(proxygate) 运行。
-#   - Linux 服务器：./data 会被 Docker 以 root 创建，必须先把属主改成 10001，否则启动即 permission denied
-#       sudo mkdir -p ./data && sudo chown -R 10001:10001 ./data
-#   - Docker Desktop（Windows/macOS）：文件共享层不校验属主，通常可直接写入
+# 权限：容器以 root 进入，entrypoint 会自动把 /data 属主改成 uid 10001 再降权运行，
+# 因此 bind mount 无需手动 chown。若挂载源本身是只读或 NFS root_squash，
+# 仍可能失败，此时手动执行：sudo chown -R 10001:10001 ./data
 
 services:
   proxygate:
