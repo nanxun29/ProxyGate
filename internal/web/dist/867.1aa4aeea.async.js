@@ -1,0 +1,1 @@
+"use strict";(self.webpackChunkproxygate_web=self.webpackChunkproxygate_web||[]).push([[867],{1867:(function(s,n,t){t.r(n),t.d(n,{default:function(){return E}});var O=t(30758),u=t(80886),e=t(86070);function E(){var o=(0,u.useOutletContext)();return(0,e.jsx)(u.Outlet,{context:o})}})}]);

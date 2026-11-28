@@ -1,0 +1,13 @@
+packages:
+  - '.'
+allowBuilds:
+  core-js: set this to true or false
+  core-js-pure: set this to true or false
+  es5-ext: set this to true or false
+  esbuild: set this to true or false
+onlyBuiltDependencies:
+  - esbuild
+  - core-js
+  - core-js-pure
+  - es5-ext
+strictDepBuilds: false

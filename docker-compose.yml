@@ -1,0 +1,28 @@
+# 单容器部署示例
+#
+# 管理面板映射到宿主机 8080，可直接远程访问。
+# 建议在云安全组/防火墙中把 8080 限制为你的常用出口 IP，或在前置 HTTPS 反向代理后使用。
+services:
+  proxygate:
+    build: .
+    image: proxygate:latest
+    container_name: proxygate
+    restart: unless-stopped
+    # 非 root 用户需要该 capability 才能监听 80/443
+    cap_add:
+      - NET_BIND_SERVICE
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      PROXYGATE_ADMIN_ADDR: 0.0.0.0:8080
+      PROXYGATE_LOG_LEVEL: info
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/v1/auth/status"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

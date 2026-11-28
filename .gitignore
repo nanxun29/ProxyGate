@@ -1,0 +1,27 @@
+# 二进制与构建产物
+/proxygate
+/proxygate.exe
+/proxygate-dev.exe
+/dist/
+/web/dist/
+/web/node_modules/
+/web/.pnpm-store/
+/web/src/.umi/
+/web/src/.umi-production/
+
+# 运行时数据（数据库、证书、密钥、日志）
+/data/
+/data-dev/
+
+# 本地调试临时文件
+/tmp-*
+*.log
+
+# 编辑器
+.idea/
+.vscode/
+.DS_Store
+
+# Windows 备份/临时文件
+*.exe
+*~

@@ -1,0 +1,35 @@
+{
+  "name": "proxygate-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ProxyGate 管理面板（Umi Max + Ant Design Pro）",
+  "scripts": {
+    "dev": "max dev",
+    "build": "max build",
+    "setup": "max setup",
+    "postinstall": "max setup",
+    "tsc": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^5.6.1",
+    "@ant-design/pro-components": "^2.8.10",
+    "@umijs/max": "4.7.41",
+    "antd": "5.29.3",
+    "dayjs": "^1.11.13",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.12",
+    "@types/react-dom": "18.3.1",
+    "typescript": "5.7.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "core-js",
+      "core-js-pure",
+      "es5-ext"
+    ]
+  }
+}

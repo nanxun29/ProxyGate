@@ -1,0 +1,548 @@
+openapi: 3.0.3
+info:
+  title: ProxyGate API
+  description: |
+    一体化子域名反向代理管理平台的管理接口。
+
+    约定：
+    - 所有接口统一前缀 `/api/v1`。
+    - 统一响应结构为 `{code, message, data}`，`code` 为 0 表示成功。
+    - 除 `/auth/status`、`/auth/setup`、`/auth/login` 外，其余接口均需要会话 Cookie。
+    - 变更类请求（POST/PUT/DELETE）必须携带请求头 `X-Requested-With: ProxyGate`（防 CSRF）。
+    - 证书私钥、DNS 密钥、密码永不通过接口返回。
+  version: 1.0.0
+servers:
+  - url: http://127.0.0.1:8080
+    description: 默认仅本机可访问的管理面板
+tags:
+  - name: auth
+    description: 认证与会话
+  - name: domains
+    description: 基础域名
+  - name: proxies
+    description: 反向代理
+  - name: certificates
+    description: 证书管理
+  - name: dns
+    description: DNS Provider
+  - name: system
+    description: 系统设置与状态
+
+paths:
+  /api/v1/auth/status:
+    get:
+      tags: [auth]
+      summary: 查询初始化状态
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+  /api/v1/auth/setup:
+    post:
+      tags: [auth]
+      summary: 首次运行初始化管理员
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, minLength: 3, maxLength: 32 }
+                password: { type: string, minLength: 10 }
+      responses:
+        '201': { description: 创建成功 }
+        '409': { description: 已完成初始化 }
+  /api/v1/auth/login:
+    post:
+      tags: [auth]
+      summary: 登录
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string }
+      responses:
+        '200': { description: 登录成功，返回 Set-Cookie }
+        '401': { description: 用户名或密码错误 }
+        '429': { description: 尝试次数过多 }
+  /api/v1/auth/logout:
+    post:
+      tags: [auth]
+      summary: 退出登录
+      responses:
+        '200': { description: OK }
+  /api/v1/auth/me:
+    get:
+      tags: [auth]
+      summary: 当前登录管理员
+      responses:
+        '200': { description: OK }
+        '401': { description: 未登录 }
+  /api/v1/auth/password:
+    put:
+      tags: [auth]
+      summary: 修改密码（会吊销其他会话）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [oldPassword, newPassword]
+              properties:
+                oldPassword: { type: string }
+                newPassword: { type: string, minLength: 10 }
+      responses:
+        '200': { description: OK }
+
+  /api/v1/domains:
+    get:
+      tags: [domains]
+      summary: 基础域名列表
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [domains]
+      summary: 新增基础域名
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DomainInput'
+      responses:
+        '201': { description: 创建成功 }
+        '409': { description: 域名已存在 }
+  /api/v1/domains/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    put:
+      tags: [domains]
+      summary: 修改基础域名
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DomainInput'
+      responses:
+        '200': { description: OK }
+    delete:
+      tags: [domains]
+      summary: 删除基础域名（存在关联代理或证书时拒绝）
+      responses:
+        '200': { description: OK }
+        '409': { description: 存在引用 }
+  /api/v1/domains/{id}/check:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [domains]
+      summary: 检测泛域名解析（随机测试子域）
+      responses:
+        '200': { description: 返回检测状态与说明 }
+  /api/v1/domains/{id}/default:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [domains]
+      summary: 设为默认基础域名
+      responses:
+        '200': { description: OK }
+
+  /api/v1/proxies:
+    get:
+      tags: [proxies]
+      summary: 代理列表
+      parameters:
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, default: 20 } }
+        - { in: query, name: keyword, schema: { type: string } }
+        - { in: query, name: baseDomainId, schema: { type: integer } }
+        - { in: query, name: enabled, schema: { type: boolean } }
+        - { in: query, name: tlsMode, schema: { type: string } }
+        - { in: query, name: syncStatus, schema: { type: string } }
+        - { in: query, name: healthStatus, schema: { type: string } }
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [proxies]
+      summary: 新增代理
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProxyInput'
+      responses:
+        '201': { description: 创建成功 }
+        '403': { description: 目标为敏感地址 }
+        '409': { description: 域名冲突 }
+  /api/v1/proxies/generate-subdomain:
+    post:
+      tags: [proxies]
+      summary: 预览/生成子域名（不落库）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                baseDomainId: { type: integer }
+                mode: { type: string, enum: [auto, random, manual] }
+                name: { type: string }
+      responses:
+        '200': { description: 返回 subdomain 与 fullDomain }
+  /api/v1/proxies/batch:
+    post:
+      tags: [proxies]
+      summary: 批量启用/禁用/删除
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ids: { type: array, items: { type: integer } }
+                op: { type: string, enum: [enable, disable, delete] }
+      responses:
+        '200': { description: 返回影响条数 }
+  /api/v1/proxies/reload:
+    post:
+      tags: [proxies]
+      summary: 重新加载代理配置
+      responses:
+        '200': { description: 返回引擎状态 }
+  /api/v1/proxies/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [proxies]
+      summary: 代理详情
+      responses:
+        '200': { description: OK }
+    put:
+      tags: [proxies]
+      summary: 修改代理
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProxyInput'
+      responses:
+        '200': { description: OK }
+    delete:
+      tags: [proxies]
+      summary: 删除代理
+      responses:
+        '200': { description: OK }
+  /api/v1/proxies/{id}/enable:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [proxies]
+      summary: 启用代理
+      responses:
+        '200': { description: OK }
+  /api/v1/proxies/{id}/disable:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [proxies]
+      summary: 禁用代理
+      responses:
+        '200': { description: OK }
+  /api/v1/proxies/{id}/test:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [proxies]
+      summary: 检测上游连通性
+      responses:
+        '200': { description: 返回 healthStatus 与错误信息 }
+  /api/v1/proxies/{id}/certificate:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [proxies]
+      summary: 查询代理实际生效的 HTTPS 策略与证书
+      responses:
+        '200': { description: OK }
+
+  /api/v1/certificates:
+    get:
+      tags: [certificates]
+      summary: 证书列表
+      parameters:
+        - { in: query, name: type, schema: { type: string, enum: [acme_single, acme_wildcard, manual] } }
+        - { in: query, name: status, schema: { type: string } }
+        - { in: query, name: keyword, schema: { type: string } }
+        - { in: query, name: page, schema: { type: integer } }
+        - { in: query, name: pageSize, schema: { type: integer } }
+      responses:
+        '200': { description: OK }
+  /api/v1/certificates/request:
+    post:
+      tags: [certificates]
+      summary: 申请证书（异步签发）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type]
+              properties:
+                type: { type: string, enum: [acme_single, acme_wildcard] }
+                challengeMode:
+                  type: string
+                  enum: [auto, manual]
+                  description: auto 由引擎自动完成验证；manual 返回 TXT 记录，用户添加后调用 confirm-dns
+                domain: { type: string, description: acme_single 时为已注册的代理域名 }
+                baseDomainId: { type: integer, description: acme_wildcard 时必填 }
+                dnsProviderId: { type: integer, description: acme_wildcard 时使用，缺省取系统默认 }
+                name: { type: string }
+                remark: { type: string }
+      responses:
+        '201': { description: 已登记，等待签发 }
+        '400': { description: 参数或前置条件不满足 }
+  /api/v1/certificates/import:
+    post:
+      tags: [certificates]
+      summary: 导入手动证书
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [certPem, keyPem]
+              properties:
+                name: { type: string }
+                certPem: { type: string, description: PEM 证书链 }
+                keyPem: { type: string, description: PEM 私钥，仅接收不回显 }
+                remark: { type: string }
+      responses:
+        '201': { description: 导入成功 }
+        '400': { description: 证书、私钥格式或匹配性校验失败 }
+  /api/v1/certificates/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [certificates]
+      summary: 证书详情
+      responses:
+        '200': { description: OK }
+    put:
+      tags: [certificates]
+      summary: 替换手动证书内容
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [certPem, keyPem]
+              properties:
+                certPem: { type: string }
+                keyPem: { type: string }
+                remark: { type: string }
+      responses:
+        '200': { description: OK }
+    delete:
+      tags: [certificates]
+      summary: 删除证书（被引用时拒绝）
+      responses:
+        '200': { description: OK }
+        '409': { description: 仍被代理引用 }
+  /api/v1/certificates/{id}/retry:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [certificates]
+      summary: 重试失败的证书申请
+      responses:
+        '200': { description: OK }
+        '429': { description: 申请过于频繁 }
+  /api/v1/certificates/{id}/confirm-dns:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [certificates]
+      summary: 确认已添加 DNS 解析记录（仅手动验证方式）
+      responses:
+        '200': { description: 已开始验证 }
+        '409': { description: 没有等待中的验证流程，或已确认过 }
+  /api/v1/certificates/{id}/proxies:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [certificates]
+      summary: 查看关联代理
+      responses:
+        '200': { description: OK }
+  /api/v1/certificates/{id}/pem:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [certificates]
+      summary: 获取证书公钥内容（不含私钥）
+      responses:
+        '200': { description: 返回 PEM 文本 }
+        '404': { description: 证书文件不存在 }
+
+  /api/v1/dns-providers:
+    get:
+      tags: [dns]
+      summary: DNS Provider 列表（凭据脱敏）
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [dns]
+      summary: 新增 DNS Provider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, secretId, secretKey]
+              properties:
+                name: { type: string }
+                type: { type: string, enum: [tencentcloud] }
+                secretId: { type: string }
+                secretKey: { type: string }
+                enabled: { type: boolean }
+      responses:
+        '201': { description: 创建成功 }
+  /api/v1/dns-providers/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    put:
+      tags: [dns]
+      summary: 修改 DNS Provider（secretKey 留空表示不变）
+      responses:
+        '200': { description: OK }
+    delete:
+      tags: [dns]
+      summary: 删除 DNS Provider（被证书引用时拒绝）
+      responses:
+        '200': { description: OK }
+        '409': { description: 仍被引用 }
+  /api/v1/dns-providers/{id}/test:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [dns]
+      summary: 检测凭据可用性（只读查询解析记录）
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                domain: { type: string, description: 用于检测的域名，缺省取默认基础域名 }
+      responses:
+        '200': { description: 返回记录数量 }
+        '400': { description: 凭据无效或域名无权限 }
+
+  /api/v1/dashboard:
+    get:
+      tags: [system]
+      summary: 仪表盘数据
+      responses:
+        '200': { description: OK }
+  /api/v1/settings:
+    get:
+      tags: [system]
+      summary: 读取系统设置
+      responses:
+        '200': { description: OK }
+    put:
+      tags: [system]
+      summary: 更新系统设置
+      responses:
+        '200': { description: OK }
+  /api/v1/system/status:
+    get:
+      tags: [system]
+      summary: 系统运行状态
+      responses:
+        '200': { description: OK }
+  /api/v1/logs:
+    get:
+      tags: [system]
+      summary: 操作日志
+      parameters:
+        - { in: query, name: action, schema: { type: string } }
+        - { in: query, name: result, schema: { type: string, enum: [success, failure] } }
+        - { in: query, name: keyword, schema: { type: string } }
+        - { in: query, name: page, schema: { type: integer } }
+        - { in: query, name: pageSize, schema: { type: integer } }
+      responses:
+        '200': { description: OK }
+
+components:
+  parameters:
+    Id:
+      in: path
+      name: id
+      required: true
+      schema: { type: integer }
+  schemas:
+    Envelope:
+      type: object
+      properties:
+        code: { type: integer, description: 0 表示成功 }
+        message: { type: string }
+        data: { type: object }
+    DomainInput:
+      type: object
+      required: [domain]
+      properties:
+        domain: { type: string, example: a.domain.com }
+        remark: { type: string }
+        enabled: { type: boolean, default: true }
+        defaultTlsStrategy: { type: string, enum: [off, auto, wildcard] }
+        isDefault: { type: boolean }
+    ProxyInput:
+      type: object
+      required: [name, baseDomainId, targetScheme, targetHost, targetPort]
+      properties:
+        name: { type: string, example: blog }
+        baseDomainId: { type: integer }
+        subdomainMode: { type: string, enum: [auto, random, manual] }
+        subdomain: { type: string, description: manual 模式必填 }
+        targetScheme: { type: string, enum: [http, https] }
+        targetHost: { type: string, example: 192.168.1.10 }
+        targetPort: { type: integer, example: 8080 }
+        tlsMode: { type: string, enum: [inherit, off, auto, wildcard, manual] }
+        certificateId: { type: integer }
+        enabled: { type: boolean }
+        remark: { type: string }
+        advanced:
+          type: object
+          properties:
+            httpRedirect: { type: boolean }
+            hostHeader: { type: string }
+            requestHeaders: { type: object, additionalProperties: { type: string } }
+            responseHeaders: { type: object, additionalProperties: { type: string } }
+            connectTimeout: { type: integer, description: 秒 }
+            responseHeaderTimeout: { type: integer, description: 秒 }
+            skipTlsVerify: { type: boolean, description: 默认 false，不建议开启 }
