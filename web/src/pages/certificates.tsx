@@ -79,6 +79,34 @@ const CertificatesPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 手动验证弹窗：ACME 下单是异步的，记录值要等 1~3 秒才生成，
+  // 这里轮询直到拿到 TXT 记录（或流程失败），避免弹窗一直停在「正在生成…」。
+  useEffect(() => {
+    if (!manualCert) return undefined;
+    if (manualCert.dnsRecordName) return undefined;
+    if (manualCert.status === 'failed') return undefined;
+    let alive = true;
+    const timer = window.setInterval(async () => {
+      try {
+        const fresh = await certApi.get(manualCert.id);
+        if (!alive) return;
+        if (fresh.dnsRecordName || fresh.status === 'failed') {
+          setManualCert(fresh);
+          window.clearInterval(timer);
+          if (fresh.status === 'failed') {
+            actionRef.current?.reload();
+          }
+        }
+      } catch {
+        // 轮询失败静默重试，不打断用户
+      }
+    }, 1500);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [manualCert]);
+
   const openDetail = async (row: Certificate) => {
     setDetail(row);
     setPem(undefined);
@@ -567,29 +595,6 @@ const CertificatesPage: React.FC = () => {
               columns={[
                 { title: '主域名', dataIndex: 'primaryDomain' },
                 { title: '类型', dataIndex: 'type', render: (_, r) => typeLabels[r.type]?.text || r.type },
-                {
-                  title: '验证方式',
-                  dataIndex: 'challengeMode',
-                  render: (v) => (v === 'manual' ? '手动添加 TXT 记录' : '自动（引擎完成）'),
-                },
-                {
-                  title: '待添加的 TXT',
-                  dataIndex: 'dnsRecordName',
-                  render: (v, r) =>
-                    v ? (
-                      <Space direction="vertical" size={2}>
-                        <Typography.Text copyable code>{String(v)}</Typography.Text>
-                        <Typography.Text copyable code style={{ wordBreak: 'break-all' }}>
-                          {r.dnsRecordValue || '-'}
-                        </Typography.Text>
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          添加后回到列表点「验证」
-                        </Typography.Text>
-                      </Space>
-                    ) : (
-                      '-'
-                    ),
-                },
                 {
                   title: '验证方式',
                   dataIndex: 'challengeMode',

@@ -61,8 +61,10 @@ type ManualSolver struct {
 	confirmed chan struct{}
 	once      sync.Once
 
-	mu       sync.Mutex
+	mu        sync.Mutex
 	presented bool
+	recName   string
+	recValue  string
 }
 
 // NewManualSolver 创建手动挑战处理器。timeout 为等待用户添加记录的最长时间。
@@ -79,6 +81,8 @@ func (s *ManualSolver) Present(_ context.Context, ch acme.Challenge) error {
 	value := ch.DNS01KeyAuthorization()
 	s.mu.Lock()
 	s.presented = true
+	s.recName = name
+	s.recValue = value
 	s.mu.Unlock()
 	if s.onPresent != nil {
 		s.onPresent(name, value)
@@ -111,6 +115,13 @@ func (s *ManualSolver) Confirm() bool {
 		close(s.confirmed)
 	})
 	return done
+}
+
+// Record 返回 Present 阶段生成的 TXT 记录名与记录值。
+func (s *ManualSolver) Record() (name, value string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.recName, s.recValue
 }
 
 // Presented 是否已经产出过 TXT 记录。

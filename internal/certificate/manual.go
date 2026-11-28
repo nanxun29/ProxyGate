@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
+	"net"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -180,6 +182,11 @@ func (s *Service) ConfirmDNS(ctx context.Context, id int64) (*storage.Certificat
 	if !sess.solver.Presented() {
 		return nil, apperr.Conflict("TXT 记录尚未生成，请稍候几秒再试")
 	}
+	if name, value := sess.solver.Record(); name != "" {
+		if ok, detail := checkTXTVisible(ctx, name, value); !ok {
+			return nil, apperr.Conflict(detail)
+		}
+	}
 	if !sess.solver.Confirm() {
 		return nil, apperr.Conflict("该验证流程已经确认过了，请等待签发结果")
 	}
@@ -320,4 +327,42 @@ func (s *Service) Renew(ctx context.Context, id int64) (*storage.Certificate, er
 	slog.Info("开始手动续期", "id", id, "domain", c.PrimaryDomain)
 	s.startManualIssuance(id, c.PrimaryDomain, set, true)
 	return s.Get(id)
+}
+
+
+// txtResolvers 用于确认前探测 TXT 是否已可见的公共解析器。
+var txtResolvers = []string{"1.1.1.1:53", "8.8.8.8:53", "223.5.5.5:53"}
+
+// checkTXTVisible 判断待添加的 TXT 记录是否已被公共 DNS 解析到。
+//
+// 目的是在触发 CA 校验前拦住「记录还没生效 / 写错位置」的情况，
+// 避免白白消耗一次失败的授权校验（失败次数会计入 CA 的频率限制）。
+func checkTXTVisible(ctx context.Context, name, value string) (bool, string) {
+	var lastErr string
+	for _, server := range txtResolvers {
+		r := &net.Resolver{
+			PreferGo: true,
+			Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				d := net.Dialer{Timeout: 3 * time.Second}
+				return d.DialContext(ctx, network, server)
+			},
+		}
+		lookupCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		vals, err := r.LookupTXT(lookupCtx, name)
+		cancel()
+		if err != nil {
+			lastErr = err.Error()
+			continue
+		}
+		for _, v := range vals {
+			if strings.TrimSpace(v) == value {
+				return true, ""
+			}
+		}
+		lastErr = "解析结果中没有匹配的 TXT 值"
+	}
+	return false, fmt.Sprintf(
+		"公共 DNS 尚查不到 %s 的正确 TXT 记录（%s）。请确认主机记录没有多写或漏写域名后缀，"+
+			"例如区域为 r.nxsir.cn 时主机记录应填 _acme-challenge 而不是完整域名；等待 1-2 分钟后再点「验证」。",
+		name, lastErr)
 }

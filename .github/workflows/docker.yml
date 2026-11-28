@@ -14,6 +14,12 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+# 同一分支/标签只保留最新一次构建：连续推送时旧运行自动取消，
+# 避免多个构建同时往同一镜像标签推送、结果由“谁最后完成”决定。
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   IMAGE: ccr.ccs.tencentyun.com/nanxun111/proxy_gate
   REGISTRY: ccr.ccs.tencentyun.com
