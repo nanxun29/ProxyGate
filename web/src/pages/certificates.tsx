@@ -112,7 +112,13 @@ const CertificatesPage: React.FC = () => {
     setPem(undefined);
     setRelated([]);
     try {
-      const [p, r] = await Promise.all([certApi.pem(row.id), certApi.proxies(row.id)]);
+      // 重新拉一次最新状态，避免抽屉里显示列表快照里的旧状态（例如已失败却仍显示“正在申请”）
+      const [fresh, p, r] = await Promise.all([
+        certApi.get(row.id),
+        certApi.pem(row.id),
+        certApi.proxies(row.id),
+      ]);
+      setDetail(fresh);
       setPem(p.pem);
       setRelated(r.list);
     } catch {
