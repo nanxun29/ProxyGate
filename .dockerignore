@@ -1,0 +1,17 @@
+# 构建上下文瘦身：构建时前端会在镜像内重新编译，无需发送本地产物与数据
+.git
+.github
+data/
+data-dev/
+dist/
+tmp-*
+web/node_modules/
+web/dist/
+web/src/.umi/
+web/src/.umi-production/
+internal/web/dist/
+*.exe
+*.exe~
+*.log
+README.md
+docs/

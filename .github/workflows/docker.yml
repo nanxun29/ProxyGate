@@ -1,0 +1,117 @@
+name: docker
+
+# 构建 linux/amd64 与 linux/arm64 镜像并推送到腾讯云容器镜像服务（CCR）
+#
+# 需要在仓库 Settings → Secrets and variables → Actions 中配置：
+#   CCR_USERNAME  CCR 登录用户名（腾讯云容器镜像服务的账号名，通常带 1000xxxxx 前缀）
+#   CCR_PASSWORD  CCR 登录密码（在 CCR 控制台“访问凭证”里设置/查看）
+#
+# 触发方式：推送 main、打 v* 形式的 tag，或在 Actions 页面手动 Run workflow。
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+env:
+  IMAGE: ccr.ccs.tencentyun.com/nanxun111/proxy_gate
+  REGISTRY: ccr.ccs.tencentyun.com
+
+jobs:
+  # 两个架构分别构建并推送独立的 tag（不依赖 registry 对 manifest list 的支持）
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 计算 tag
+        id: vars
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          elif [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            TAG="latest"
+          else
+            TAG="dev"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "sha=sha-$(echo '${{ github.sha }}' | cut -c1-7)" >> "$GITHUB_OUTPUT"
+          echo "build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.CCR_USERNAME }}
+          password: ${{ secrets.CCR_PASSWORD }}
+
+      # Dockerfile 用 BUILDPLATFORM + TARGETOS/TARGETARCH 交叉编译，arm64 无需 QEMU 模拟
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.vars.outputs.tag }}-${{ matrix.arch }}
+            ${{ env.IMAGE }}:${{ steps.vars.outputs.sha }}-${{ matrix.arch }}
+          build-args: |
+            VERSION=${{ steps.vars.outputs.tag }}
+            COMMIT=${{ github.sha }}
+            BUILD_TIME=${{ steps.vars.outputs.build_time }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.vars.outputs.tag }}
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
+
+  # 把两个架构合成一个 manifest list（`docker pull` 自动选架构）
+  # 腾讯云 CCR 个人版对 manifest list 支持有限，失败时不影响上面已推的单架构 tag。
+  manifest:
+    needs: build
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 计算 tag
+        id: vars
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          elif [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            TAG="latest"
+          else
+            TAG="dev"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "sha=sha-$(echo '${{ github.sha }}' | cut -c1-7)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.CCR_USERNAME }}
+          password: ${{ secrets.CCR_PASSWORD }}
+
+      - name: 合并多架构 manifest
+        run: |
+          docker buildx imagetools create \
+            -t "${{ env.IMAGE }}:${{ steps.vars.outputs.tag }}" \
+            -t "${{ env.IMAGE }}:${{ steps.vars.outputs.sha }}" \
+            "${{ env.IMAGE }}:${{ steps.vars.outputs.tag }}-amd64" \
+            "${{ env.IMAGE }}:${{ steps.vars.outputs.tag }}-arm64"
+
+      - name: 校验
+        run: docker buildx imagetools inspect "${{ env.IMAGE }}:${{ steps.vars.outputs.tag }}"

@@ -90,6 +90,39 @@ docker compose up -d --build
 - 数据：`./data` 挂载到容器 `/data`。
 - 非 root 运行，通过 `cap_add: NET_BIND_SERVICE` 获得绑定 80/443 的权限。
 
+### 3.2.1 使用 CI 构建好的镜像（推荐）
+
+仓库自带 GitHub Actions 流水线（`.github/workflows/docker.yml`），推送到 `main` 或打 `v*` tag 时自动构建
+`linux/amd64` + `linux/arm64` 两个架构并推送到腾讯云 CCR：
+
+```
+ccr.ccs.tencentyun.com/nanxun111/proxy_gate
+```
+
+```bash
+# 多架构 tag（工作流最后一步合并成功时可用，docker 会自动选架构）
+docker pull ccr.ccs.tencentyun.com/nanxun111/proxy_gate:latest
+
+# 若 registry 不支持 manifest list，直接用单架构 tag
+docker pull ccr.ccs.tencentyun.com/nanxun111/proxy_gate:latest-amd64
+docker pull ccr.ccs.tencentyun.com/nanxun111/proxy_gate:latest-arm64
+
+docker run -d --name proxygate --restart unless-stopped \
+  --cap-add NET_BIND_SERVICE \
+  -p 80:80 -p 443:443 -p 8080:8080 \
+  -v /opt/proxygate/data:/data \
+  ccr.ccs.tencentyun.com/nanxun111/proxy_gate:latest
+```
+
+启用流水线前需要在仓库 **Settings → Secrets and variables → Actions** 中添加：
+
+| Secret | 说明 |
+|---|---|
+| `CCR_USERNAME` | 腾讯云容器镜像服务登录用户名 |
+| `CCR_PASSWORD` | CCR 访问凭证中的登录密码 |
+
+添加后到 **Actions → docker → Run workflow** 手动触发一次即可。
+
 ### 3.3 systemd
 
 ```bash
