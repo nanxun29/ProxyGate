@@ -11,7 +11,9 @@ WORKDIR /app/web
 # 固定 pnpm 版本，避免 corepack 在 CI 里挑到不确定的版本
 RUN corepack enable && corepack prepare pnpm@11.5.0 --activate
 COPY web/package.json web/pnpm-lock.yaml* web/.npmrc* ./
-RUN pnpm install --config.confirmModulesPurge=false || pnpm install
+# --ignore-scripts：pnpm 11 遇到被忽略的依赖构建脚本会以退出码 1 结束，
+# 而这里唯一需要脚本的 esbuild 通过 optionalDependencies 提供平台二进制，跳过脚本不影响构建。
+RUN pnpm install --ignore-scripts --config.confirmModulesPurge=false
 COPY web/ ./
 RUN pnpm build
 
