@@ -8,7 +8,8 @@
 
 FROM --platform=$BUILDPLATFORM node:22-alpine AS web
 WORKDIR /app/web
-RUN corepack enable
+# 固定 pnpm 版本，避免 corepack 在 CI 里挑到不确定的版本
+RUN corepack enable && corepack prepare pnpm@11.5.0 --activate
 COPY web/package.json web/pnpm-lock.yaml* web/.npmrc* ./
 RUN pnpm install --config.confirmModulesPurge=false || pnpm install
 COPY web/ ./
@@ -20,8 +21,11 @@ ENV CGO_ENABLED=0
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-# 用前端构建产物覆盖占位资源，使其被 go:embed 内嵌
-RUN rm -rf internal/web/dist && cp -r /app/web/dist internal/web/dist
+# 用前端构建产物覆盖占位资源，使其被 go:embed 内嵌。
+# 注意：/app/web/dist 属于上一个构建阶段，必须用 COPY --from 跨阶段拷贝，
+# 不能在 RUN 里用 cp（此时工作容器里并没有 /app 目录）。
+RUN rm -rf internal/web/dist
+COPY --from=web /app/web/dist/ ./internal/web/dist/
 
 ARG TARGETOS=linux
 ARG TARGETARCH
