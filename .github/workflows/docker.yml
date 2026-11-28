@@ -24,6 +24,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    # 兼容把凭据误加为 Repository variables 的情况
+    env:
+      CCR_USER: ${{ secrets.CCR_USERNAME || vars.CCR_USERNAME }}
+      CCR_PASS: ${{ secrets.CCR_PASSWORD || vars.CCR_PASSWORD }}
     strategy:
       fail-fast: false
       matrix:
@@ -45,13 +49,21 @@ jobs:
           echo "sha=sha-$(echo '${{ github.sha }}' | cut -c1-7)" >> "$GITHUB_OUTPUT"
           echo "build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
+      - name: 校验镜像仓库凭据
+        run: |
+          missing=0
+          [ -n "${CCR_USER}" ] || { echo "::error::缺少 CCR_USERNAME（Repository secret 或 variable）"; missing=1; }
+          [ -n "${CCR_PASS}" ] || { echo "::error::缺少 CCR_PASSWORD（Repository secret 或 variable）"; missing=1; }
+          [ "$missing" = "0" ] || { echo "请在 Settings → Secrets and variables → Actions 中补齐后重跑"; exit 1; }
+          echo "凭据已就绪：用户名 ${#CCR_USER} 位，密码 ${#CCR_PASS} 位"
+
       - uses: docker/setup-buildx-action@v3
 
       - uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
-          username: ${{ secrets.CCR_USERNAME }}
-          password: ${{ secrets.CCR_PASSWORD }}
+          username: ${{ env.CCR_USER }}
+          password: ${{ env.CCR_PASS }}
 
       # Dockerfile 用 BUILDPLATFORM + TARGETOS/TARGETARCH 交叉编译，arm64 无需 QEMU 模拟
       - uses: docker/build-push-action@v6
@@ -81,6 +93,9 @@ jobs:
     continue-on-error: true
     permissions:
       contents: read
+    env:
+      CCR_USER: ${{ secrets.CCR_USERNAME || vars.CCR_USERNAME }}
+      CCR_PASS: ${{ secrets.CCR_PASSWORD || vars.CCR_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -97,13 +112,21 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "sha=sha-$(echo '${{ github.sha }}' | cut -c1-7)" >> "$GITHUB_OUTPUT"
 
+      - name: 校验镜像仓库凭据
+        run: |
+          missing=0
+          [ -n "${CCR_USER}" ] || { echo "::error::缺少 CCR_USERNAME（Repository secret 或 variable）"; missing=1; }
+          [ -n "${CCR_PASS}" ] || { echo "::error::缺少 CCR_PASSWORD（Repository secret 或 variable）"; missing=1; }
+          [ "$missing" = "0" ] || { echo "请在 Settings → Secrets and variables → Actions 中补齐后重跑"; exit 1; }
+          echo "凭据已就绪：用户名 ${#CCR_USER} 位，密码 ${#CCR_PASS} 位"
+
       - uses: docker/setup-buildx-action@v3
 
       - uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
-          username: ${{ secrets.CCR_USERNAME }}
-          password: ${{ secrets.CCR_PASSWORD }}
+          username: ${{ env.CCR_USER }}
+          password: ${{ env.CCR_PASS }}
 
       - name: 合并多架构 manifest
         run: |
