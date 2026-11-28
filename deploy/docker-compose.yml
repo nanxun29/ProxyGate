@@ -1,0 +1,52 @@
+# ProxyGate 部署用 compose（使用 CI 构建好的镜像，不在本机编译）
+#
+# 用法：
+#   1. sudo mkdir -p /opt/proxygate/data && cd /opt/proxygate
+#   2. 把本文件放到当前目录，改好下面的 image 标签（见注释）
+#   3. docker login ccr.ccs.tencentyun.com        # 私有仓库需要先登录
+#   4. docker compose up -d
+#   5. 浏览器打开 http://<服务器IP>:8080 完成管理员初始化
+#
+# 权限：容器以 uid 10001(proxygate) 运行。
+#   - Linux 服务器：./data 会被 Docker 以 root 创建，必须先把属主改成 10001，否则启动即 permission denied
+#       sudo mkdir -p ./data && sudo chown -R 10001:10001 ./data
+#   - Docker Desktop（Windows/macOS）：文件共享层不校验属主，通常可直接写入
+
+services:
+  proxygate:
+    # 多架构标签（registry 支持 manifest list 时可直接用，docker 会自动选架构）
+    image: ccr.ccs.tencentyun.com/nanxun111/proxy_gate:latest
+    # 若拉取报 manifest 相关错误，说明 registry 不支持 OCI index，改用单架构标签：
+    # image: ccr.ccs.tencentyun.com/nanxun111/proxy_gate:latest-amd64
+    container_name: proxygate
+    restart: unless-stopped
+    # 非 root 运行，需要该 capability 才能监听 80/443
+    cap_add:
+      - NET_BIND_SERVICE
+    ports:
+      - "80:80"          # HTTP 代理入口 + ACME HTTP-01
+      - "443:443"        # HTTPS 代理入口
+      - "443:443/udp"    # HTTP/3（可选，不需要可删）
+      - "8080:8080"      # 管理面板
+    volumes:
+      # 数据库、证书、ACME 账户密钥、主密钥、日志都在这里，务必持久化并纳入备份
+      - ./data:/data
+    environment:
+      TZ: Asia/Shanghai
+      # 容器内必须监听 0.0.0.0，由宿主机端口/安全组控制暴露范围
+      PROXYGATE_ADMIN_ADDR: 0.0.0.0:8080
+      PROXYGATE_LOG_LEVEL: info
+      # 关键：数据目录固定为 /data（与 volume 对应），其余监听地址默认即可
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/v1/auth/status"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # 容器内为 UTC，如需其他时区通过 TZ 环境变量覆盖（已设为上海）
+    stop_grace_period: 30s

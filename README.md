@@ -100,7 +100,7 @@ ccr.ccs.tencentyun.com/nanxun111/proxy_gate
 ```
 
 ```bash
-# 多架构 tag（工作流最后一步合并成功时可用，docker 会自动选架构）
+# 多架构 tag（amd64 + arm64，docker 会自动选架构）
 docker pull ccr.ccs.tencentyun.com/nanxun111/proxy_gate:latest
 
 # 若 registry 不支持 manifest list，直接用单架构 tag
