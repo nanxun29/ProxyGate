@@ -7,6 +7,8 @@ name: docker
 #   CCR_PASSWORD  CCR 登录密码（在 CCR 控制台“访问凭证”里设置/查看）
 #
 # 触发方式：推送 main、打 v* 形式的 tag，或在 Actions 页面手动 Run workflow。
+# 注意：只在 main 与 tag 上构建。日常开发提交到 dev 分支不会触发镜像构建，
+# 需要出镜像时把 dev 合并到 main 或打 tag 即可。
 
 on:
   push:

@@ -114,6 +114,15 @@ docker run -d --name proxygate --restart unless-stopped \
   ccr.ccs.tencentyun.com/nanxun111/proxy_gate:latest
 ```
 
+分支策略与构建触发：
+
+| 分支/动作 | 是否触发镜像构建 |
+|---|---|
+| 推送到 `dev` | 否（日常开发都在这里） |
+| 合并/推送到 `main` | 是，产出 `:latest` 与 `:sha-xxxxxxx` |
+| 推送 `v*` tag | 是，产出同名 tag |
+| Actions 页面手动 Run | 是 |
+
 启用流水线前需要在仓库 **Settings → Secrets and variables → Actions** 中添加：
 
 | Secret | 说明 |
