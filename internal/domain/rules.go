@@ -64,8 +64,20 @@ func ValidateBaseDomain(in string) (string, error) {
 }
 
 // ValidateSubdomain 校验子域名前缀（单个 DNS 标签）。
+// ApexLabel 表示“基础域名本身”，即把某个站点绑到根域（r.nxsir.cn）。
+// 泛解析 *.r.nxsir.cn 不覆盖根域，因此根域需要单独创建代理并单独签发证书。
+const ApexLabel = "@"
+
+// IsApex 判断是否为根域标记。
+func IsApex(sub string) bool {
+	return strings.EqualFold(strings.TrimSpace(sub), ApexLabel)
+}
+
 func ValidateSubdomain(sub string) (string, error) {
 	s := strings.ToLower(strings.TrimSpace(sub))
+	if s == ApexLabel {
+		return ApexLabel, nil
+	}
 	if s == "" {
 		return "", fmt.Errorf("子域名不能为空")
 	}
@@ -170,7 +182,11 @@ func Allocate(mode, name, manual string, randomLen int) (string, error) {
 
 // FullDomain 拼接完整域名。
 func FullDomain(sub, base string) string {
-	return strings.ToLower(strings.TrimSpace(sub)) + "." + NormalizeDomain(base)
+	s := strings.ToLower(strings.TrimSpace(sub))
+	if s == ApexLabel || s == "" {
+		return NormalizeDomain(base)
+	}
+	return s + "." + NormalizeDomain(base)
 }
 
 // Covers 判断证书域名（可能含通配符）是否覆盖目标域名。

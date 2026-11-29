@@ -490,9 +490,6 @@ func (s *Service) pickSubdomain(set settings.Settings, mode, name, manual string
 		if set.IsReserved(sub) {
 			return "", apperr.Conflict("子域名 " + sub + " 属于保留名称，请更换")
 		}
-		if domain.FullDomain(sub, base.Domain) == base.Domain {
-			return "", apperr.BadRequest("子域名不能为空")
-		}
 		return sub, nil
 	}
 	// 自动模式下如果名称无法转换或命中保留名，改用随机串。
@@ -504,9 +501,6 @@ func (s *Service) pickSubdomain(set settings.Settings, mode, name, manual string
 		if mode == "random" {
 			return "", apperr.BadRequest("随机生成的子域名命中保留名称，请重试")
 		}
-		sub = domain.RandomSubdomain(set.RandomSubdomainLength)
-	}
-	if domain.FullDomain(sub, base.Domain) == base.Domain {
 		sub = domain.RandomSubdomain(set.RandomSubdomainLength)
 	}
 	return sub, nil

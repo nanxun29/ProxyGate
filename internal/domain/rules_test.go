@@ -117,3 +117,19 @@ func TestFullDomainAndWildcard(t *testing.T) {
 		t.Errorf("WildcardFor=%q", got)
 	}
 }
+
+func TestApexSubdomain(t *testing.T) {
+	if sub, err := ValidateSubdomain("@"); err != nil || sub != "@" {
+		t.Fatalf("允许 @ 表示根域, got %q err %v", sub, err)
+	}
+	if got := FullDomain("@", "r.nxsir.cn"); got != "r.nxsir.cn" {
+		t.Errorf("根域 FullDomain 应为 r.nxsir.cn，实际 %q", got)
+	}
+	if got := FullDomain("blog", "r.nxsir.cn"); got != "blog.r.nxsir.cn" {
+		t.Errorf("普通子域 FullDomain 错误: %q", got)
+	}
+	// 泛域名证书不覆盖根域：必须单独签发
+	if Covers("*.r.nxsir.cn", "r.nxsir.cn") {
+		t.Error("通配符不应覆盖根域")
+	}
+}

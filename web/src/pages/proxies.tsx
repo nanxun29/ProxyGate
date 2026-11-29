@@ -112,7 +112,11 @@ const ProxiesPage: React.FC = () => {
       : undefined;
     if (!editing && values.subdomainMode === 'manual' && values.subdomain) {
       const base = domains.find((d) => d.id === Number(baseDomainId))?.domain;
-      setPreview({ fullDomain: base ? `${values.subdomain}.${base}` : undefined, target });
+      const sub = String(values.subdomain).trim();
+      setPreview({
+        fullDomain: base ? (sub === '@' ? base : `${sub}.${base}`) : undefined,
+        target,
+      });
       return;
     }
     try {
@@ -707,12 +711,13 @@ const ModalFormWrapper: React.FC<{
             <ProFormText
               name="subdomain"
               label="子域名前缀"
-              placeholder="仅允许小写字母、数字和连字符，最长 63 字节"
+              placeholder="例如 blog；填 @ 表示基础域名本身"
+              extra="填 @ 表示把站点绑到根域（如 r.nxsir.cn）。注意泛域名证书不覆盖根域，需要为根域单独申请一张独立域名证书。"
               rules={[
                 { required: true, message: '请输入子域名前缀' },
                 {
-                  pattern: /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/,
-                  message: '只能包含小写字母、数字与连字符，且不能以连字符开头或结尾',
+                  pattern: /^(@|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)$/,
+                  message: '只能包含小写字母、数字与连字符，或以 @ 表示根域',
                 },
               ]}
             />
