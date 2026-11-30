@@ -251,7 +251,7 @@ func (s *Service) Update(ctx context.Context, id int64, in Input) (*storage.Prox
 		return nil, apperr.Conflict("子域名 " + newSub + " 属于保留名称，请更换")
 	}
 	newFull := domain.FullDomain(newSub, base.Domain)
-	if newFull == base.Domain {
+	if newFull == base.Domain && !domain.IsApex(newSub) {
 		return nil, apperr.BadRequest("子域名不能为空，否则会与基础域名冲突")
 	}
 	if newFull != cur.FullDomain {

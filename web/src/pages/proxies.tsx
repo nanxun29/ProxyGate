@@ -58,7 +58,9 @@ const ProxiesPage: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<ProxyService>();
   const [detail, setDetail] = useState<ProxyService>();
-  const [preview, setPreview] = useState<{ fullDomain?: string; target?: string }>({});
+  const [preview, setPreview] = useState<{ fullDomain?: string; target?: string; note?: string }>({});
+  // 预览请求序号：丢弃过期响应，避免慢请求覆盖新输入
+  const previewSeq = useRef(0);
   const [selectedRows, setSelectedRows] = useState<ProxyService[]>([]);
   const [reloading, setReloading] = useState(false);
 
@@ -107,11 +109,19 @@ const ProxiesPage: React.FC = () => {
       setPreview({});
       return;
     }
+    const base = domains.find((d) => d.id === Number(baseDomainId))?.domain;
     const target = values.targetHost
       ? `${values.targetScheme || 'http'}://${values.targetHost}:${values.targetPort || ''}`
       : undefined;
-    if (!editing && values.subdomainMode === 'manual' && values.subdomain) {
-      const base = domains.find((d) => d.id === Number(baseDomainId))?.domain;
+    const mode = values.subdomainMode || 'auto';
+
+    // 编辑已有代理：子域名不会随编辑变化，直接用当前值，不请求服务端
+    if (editing) {
+      setPreview({ fullDomain: editing.fullDomain, target });
+      return;
+    }
+
+    if (mode === 'manual' && values.subdomain) {
       const sub = String(values.subdomain).trim();
       setPreview({
         fullDomain: base ? (sub === '@' ? base : `${sub}.${base}`) : undefined,
@@ -119,14 +129,25 @@ const ProxiesPage: React.FC = () => {
       });
       return;
     }
+
+    // 目标部分是纯本地计算，先即时更新，避免等接口期间预览停滞
+    setPreview((prev) => ({ ...prev, target }));
+    const seq = ++previewSeq.current;
     try {
       const res = await proxyApi.generate({
         baseDomainId: Number(baseDomainId),
-        mode: (values.subdomainMode || 'auto') as 'auto',
+        mode,
         name: values.name,
       });
-      setPreview({ fullDomain: res.fullDomain, target });
+      if (seq !== previewSeq.current) return; // 已有更新的输入，丢弃这次结果
+      const wanted = String(values.name || '').toLowerCase().trim();
+      const note =
+        mode === 'auto' && wanted && res.subdomain !== wanted
+          ? `「${values.name}」不能直接作为子域名（属于保留名或含不可用字符），已自动改用 ${res.subdomain}`
+          : undefined;
+      setPreview({ fullDomain: res.fullDomain, target, note });
     } catch {
+      if (seq !== previewSeq.current) return;
       setPreview({ target });
     }
   };
@@ -608,7 +629,7 @@ const ModalFormWrapper: React.FC<{
   editing?: ProxyService;
   domains: BaseDomain[];
   manualCerts: Certificate[];
-  preview: { fullDomain?: string; target?: string };
+  preview: { fullDomain?: string; target?: string; note?: string };
   formRef: ReturnType<typeof Form.useForm>[0];
   onValuesChange: (values: FormValues) => void;
   onOpenChange: (open: boolean) => void;
@@ -646,6 +667,15 @@ const ModalFormWrapper: React.FC<{
       advanced: { httpRedirect: true, skipTlsVerify: false },
     };
   }, [editing, domains, open]);
+
+  // antd 的 preserve 默认开启，字段值会留在 form store 里，
+  // initialValues 只对“还没有值”的字段生效，导致编辑时带入上一次新增的残留值。
+  useEffect(() => {
+    if (!open) return;
+    formRef.resetFields();
+    formRef.setFieldsValue(initialValues as never);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editing?.id]);
 
   return (
     <ModalForm
@@ -793,6 +823,9 @@ const ModalFormWrapper: React.FC<{
           <span style={{ opacity: 0.45 }}>→</span>
           <Typography.Text code>{preview.target || '（尚未填写目标）'}</Typography.Text>
         </div>
+      )}
+      {preview.note && (
+        <div style={{ fontSize: 12, color: '#d46b08', marginTop: -8, marginBottom: 16 }}>{preview.note}</div>
       )}
 
       <ProForm.Group>
